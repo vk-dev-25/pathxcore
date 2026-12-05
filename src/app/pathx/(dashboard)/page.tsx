@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   ClipboardList,
+  Clock,
   FileSpreadsheet,
   FlaskConical,
   Layers,
@@ -65,6 +66,13 @@ const modules = [
     description:
       "Track antibodies: search across fields, narrow by vendor, species, detection, or date range.",
     icon: FlaskConical,
+  },
+  {
+    href: "/pathx/time",
+    title: "Timesheets",
+    description:
+      "Log hours against a quote or LIMS project, with a short description of the work.",
+    icon: Clock,
   },
 ];
 

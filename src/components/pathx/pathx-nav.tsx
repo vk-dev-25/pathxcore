@@ -20,6 +20,7 @@ const items: { href: string; label: string; match: "exact" | "prefix" }[] = [
     match: "prefix",
   },
   { href: "/pathx/trackers", label: "Trackers", match: "prefix" },
+  { href: "/pathx/time", label: "Timesheets", match: "prefix" },
   { href: "/pathx/shared-files", label: "Shared files", match: "prefix" },
   { href: "/pathx/admin/staff", label: "Staff", match: "prefix" },
 ];
