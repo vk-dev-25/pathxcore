@@ -450,7 +450,7 @@ export function TimeTrackingClient({
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
       <div className="mb-6">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          Time tracking
+          Timesheets
         </h1>
         <p className="mt-1 text-muted-foreground">
           Log hours against a quote or LIMS project. Colleagues can see team

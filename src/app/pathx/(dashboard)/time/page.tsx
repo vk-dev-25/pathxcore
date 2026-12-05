@@ -11,7 +11,7 @@ import type { TimeStaffOption } from "@/lib/time/types";
 import { getViewerContext } from "@/lib/trackers/access";
 
 export const metadata: Metadata = {
-  title: "Time tracking | PathX",
+  title: "Timesheets | PathX",
   description: "Log hours spent on quotes and LIMS projects.",
 };
 

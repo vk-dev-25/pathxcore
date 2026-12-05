@@ -69,7 +69,7 @@ const modules = [
   },
   {
     href: "/pathx/time",
-    title: "Time tracking",
+    title: "Timesheets",
     description:
       "Log hours against a quote or LIMS project, with a short description of the work.",
     icon: Clock,
