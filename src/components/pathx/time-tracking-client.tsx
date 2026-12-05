@@ -97,28 +97,43 @@ function TargetCombobox({
   selected,
   onSelect,
   disabled,
+  allowAll = false,
+  allLabel = "All quotes & projects",
+  placeholder = "Search quote or project…",
 }: {
   id: string;
   targets: TimeTarget[];
   selected: TimeTarget | null;
   onSelect: (t: TimeTarget | null) => void;
   disabled?: boolean;
+  allowAll?: boolean;
+  allLabel?: string;
+  placeholder?: string;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
 
+  function displayForSelection(t: TimeTarget | null): string {
+    if (t) return targetLabel(t);
+    return allowAll ? allLabel : "";
+  }
+
   useEffect(() => {
-    if (selected) setQuery(targetLabel(selected));
-  }, [selected]);
+    setQuery(displayForSelection(selected));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sync label when selection changes
+  }, [selected, allowAll, allLabel]);
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const pool = targets;
-    const filtered = !q
-      ? pool
-      : pool.filter((t) => {
+    const selectedLabel = displayForSelection(selected).toLowerCase();
+    // Ignore the committed selection label so the full list still opens on focus.
+    const searching =
+      q.length > 0 && q !== selectedLabel && q !== allLabel.toLowerCase();
+    const filtered = !searching
+      ? targets
+      : targets.filter((t) => {
           const hay = [
             t.reference,
             t.title ?? "",
@@ -130,27 +145,35 @@ function TargetCombobox({
           return hay.includes(q);
         });
     return filtered.slice(0, 12);
-  }, [query, targets]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- displayForSelection is stable for deps used
+  }, [query, targets, selected, allowAll, allLabel]);
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false);
-        if (selected) setQuery(targetLabel(selected));
-        else setQuery("");
+        setQuery(displayForSelection(selected));
       }
     }
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
-  }, [selected]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, allowAll, allLabel]);
 
-  function choose(t: TimeTarget) {
+  function choose(t: TimeTarget | null) {
     onSelect(t);
-    setQuery(targetLabel(t));
+    setQuery(displayForSelection(t));
     setOpen(false);
   }
 
-  const showList = open && matches.length > 0;
+  const showAllOption =
+    allowAll &&
+    (!query.trim() ||
+      allLabel.toLowerCase().includes(query.trim().toLowerCase()) ||
+      query.trim().toLowerCase() === displayForSelection(selected).toLowerCase());
+
+  const optionCount = matches.length + (showAllOption ? 1 : 0);
+  const showList = open && optionCount > 0;
 
   return (
     <div ref={wrapRef} className="relative">
@@ -158,35 +181,45 @@ function TargetCombobox({
         id={id}
         value={query}
         disabled={disabled}
-        placeholder="Search quote or project…"
+        placeholder={placeholder}
         className={pathxFieldClass}
         autoComplete="off"
         role="combobox"
         aria-expanded={showList}
         aria-controls={`${id}-listbox`}
         onChange={(e) => {
-          setQuery(e.target.value);
-          onSelect(null);
+          const next = e.target.value;
+          setQuery(next);
+          setOpen(true);
+          setHighlight(0);
+          // Form mode: typing clears the committed selection until a match is chosen.
+          if (!allowAll && selected && next !== targetLabel(selected)) {
+            onSelect(null);
+          }
+        }}
+        onFocus={() => {
           setOpen(true);
           setHighlight(0);
         }}
-        onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
           if (!showList) return;
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            setHighlight((h) => Math.min(h + 1, matches.length - 1));
+            setHighlight((h) => Math.min(h + 1, optionCount - 1));
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
             setHighlight((h) => Math.max(h - 1, 0));
           } else if (e.key === "Enter") {
-            const pick = matches[highlight];
-            if (pick) {
-              e.preventDefault();
-              choose(pick);
+            e.preventDefault();
+            if (showAllOption && highlight === 0) {
+              choose(null);
+              return;
             }
+            const pick = matches[showAllOption ? highlight - 1 : highlight];
+            if (pick) choose(pick);
           } else if (e.key === "Escape") {
             setOpen(false);
+            setQuery(displayForSelection(selected));
           }
         }}
       />
@@ -196,33 +229,58 @@ function TargetCombobox({
           role="listbox"
           className="absolute z-50 mt-1 max-h-72 w-full overflow-auto rounded-md border border-border bg-card p-1 shadow-xl"
         >
-          {matches.map((t, i) => (
-            <li key={targetKey(t)} role="option" aria-selected={i === highlight}>
+          {showAllOption ? (
+            <li role="option" aria-selected={highlight === 0}>
               <button
                 type="button"
                 className={cn(
-                  "flex w-full flex-col items-start rounded-sm px-2.5 py-1.5 text-left text-sm",
-                  i === highlight
+                  "flex w-full items-start rounded-sm px-2.5 py-1.5 text-left text-sm",
+                  highlight === 0
                     ? "bg-accent text-accent-foreground"
                     : "hover:bg-accent/60",
                 )}
-                onMouseEnter={() => setHighlight(i)}
+                onMouseEnter={() => setHighlight(0)}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => choose(t)}
+                onClick={() => choose(null)}
               >
-                <span className="font-medium">
-                  <span className="mr-1.5 inline-block rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {t.kind === "quote" ? "Quote" : "Project"}
-                  </span>
-                  {t.reference}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {[t.clientOrgName, t.title].filter(Boolean).join(" · ") ||
-                    "No client / title"}
-                </span>
+                {allLabel}
               </button>
             </li>
-          ))}
+          ) : null}
+          {matches.map((t, i) => {
+            const optionIndex = showAllOption ? i + 1 : i;
+            return (
+              <li
+                key={targetKey(t)}
+                role="option"
+                aria-selected={optionIndex === highlight}
+              >
+                <button
+                  type="button"
+                  className={cn(
+                    "flex w-full flex-col items-start rounded-sm px-2.5 py-1.5 text-left text-sm",
+                    optionIndex === highlight
+                      ? "bg-accent text-accent-foreground"
+                      : "hover:bg-accent/60",
+                  )}
+                  onMouseEnter={() => setHighlight(optionIndex)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => choose(t)}
+                >
+                  <span className="font-medium">
+                    <span className="mr-1.5 inline-block rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      {t.kind === "quote" ? "Quote" : "Project"}
+                    </span>
+                    {t.reference}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {[t.clientOrgName, t.title].filter(Boolean).join(" · ") ||
+                      "No client / title"}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </div>
@@ -345,11 +403,13 @@ export function TimeTrackingClient({
     return [...map.values()].sort((a, b) => b.hours - a.hours);
   }, [entries]);
 
-  const filterTargets = useMemo(() => {
-    const projects = targets.filter((t) => t.kind === "project");
-    const quotes = targets.filter((t) => t.kind === "quote");
-    return { projects, quotes };
-  }, [targets]);
+  const selectedTargetFilter = useMemo(() => {
+    const parsed = parseTargetFilter(targetFilter);
+    if (!parsed.kind || !parsed.id) return null;
+    return (
+      targets.find((t) => t.kind === parsed.kind && t.id === parsed.id) ?? null
+    );
+  }, [targetFilter, targets]);
 
   function beginEdit(entry: TimeEntryRow) {
     const target =
@@ -635,35 +695,17 @@ export function TimeTrackingClient({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="target-filter">Target</Label>
-              <select
+              <TargetCombobox
                 id="target-filter"
-                className={cn(
-                  pathxFieldClass,
-                  "flex h-10 w-full rounded-md px-3 text-sm",
-                )}
-                value={targetFilter}
-                onChange={(e) => setTargetFilter(e.target.value)}
-              >
-                <option value="all">All quotes & projects</option>
-                {filterTargets.projects.length > 0 ? (
-                  <optgroup label="Projects">
-                    {filterTargets.projects.map((t) => (
-                      <option key={targetKey(t)} value={targetKey(t)}>
-                        {targetLabel(t)}
-                      </option>
-                    ))}
-                  </optgroup>
-                ) : null}
-                {filterTargets.quotes.length > 0 ? (
-                  <optgroup label="Quotes">
-                    {filterTargets.quotes.map((t) => (
-                      <option key={targetKey(t)} value={targetKey(t)}>
-                        {targetLabel(t)}
-                      </option>
-                    ))}
-                  </optgroup>
-                ) : null}
-              </select>
+                targets={targets}
+                selected={selectedTargetFilter}
+                allowAll
+                allLabel="All quotes & projects"
+                placeholder="Search quote or project…"
+                onSelect={(t) =>
+                  setTargetFilter(t ? targetKey(t) : "all")
+                }
+              />
             </div>
           </div>
         </CardHeader>
