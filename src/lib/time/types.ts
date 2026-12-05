@@ -30,4 +30,12 @@ export type TimeEntriesFilter = {
   to: string;
   /** Lowercased email, or null/"all" for everyone. */
   staffEmail?: string | null;
+  /** Optional quote or LIMS project filter. */
+  targetKind?: TimeTargetKind | null;
+  targetId?: string | null;
+};
+
+export type TimeStaffOption = {
+  email: string;
+  fullName: string | null;
 };

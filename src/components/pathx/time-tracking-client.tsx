@@ -26,7 +26,12 @@ import {
   sumHoursForDateAction,
   updateTimeEntryAction,
 } from "@/lib/time/actions";
-import type { TimeEntryRow, TimeTarget } from "@/lib/time/types";
+import type {
+  TimeEntryRow,
+  TimeStaffOption,
+  TimeTarget,
+  TimeTargetKind,
+} from "@/lib/time/types";
 import { cn } from "@/lib/utils";
 
 function todayIso(): string {
@@ -62,6 +67,28 @@ function targetLabel(t: TimeTarget): string {
   if (t.clientOrgName?.trim()) parts.push(t.clientOrgName.trim());
   if (t.title?.trim()) parts.push(t.title.trim());
   return parts.join(" · ");
+}
+
+function staffDisplayName(
+  email: string,
+  staffByEmail: Map<string, TimeStaffOption>,
+): string {
+  const row = staffByEmail.get(email.toLowerCase());
+  const name = row?.fullName?.trim();
+  return name || email;
+}
+
+function parseTargetFilter(value: string): {
+  kind: TimeTargetKind | null;
+  id: string | null;
+} {
+  if (!value || value === "all") return { kind: null, id: null };
+  const [kind, ...rest] = value.split(":");
+  const id = rest.join(":");
+  if ((kind === "quote" || kind === "project") && id) {
+    return { kind, id };
+  }
+  return { kind: null, id: null };
 }
 
 function TargetCombobox({
@@ -222,7 +249,7 @@ export function TimeTrackingClient({
   initialEntries,
   targets,
   ready,
-  staffEmails,
+  staffOptions,
   initialFrom,
   initialTo,
 }: {
@@ -231,7 +258,7 @@ export function TimeTrackingClient({
   initialEntries: TimeEntryRow[];
   targets: TimeTarget[];
   ready: boolean;
-  staffEmails: string[];
+  staffOptions: TimeStaffOption[];
   initialFrom: string;
   initialTo: string;
 }) {
@@ -244,9 +271,18 @@ export function TimeTrackingClient({
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState(initialTo);
   const [personFilter, setPersonFilter] = useState<"me" | "all" | string>("me");
+  const [targetFilter, setTargetFilter] = useState("all");
   const [entries, setEntries] = useState(initialEntries);
   const [listReady, setListReady] = useState(ready);
   const [reloadToken, setReloadToken] = useState(0);
+
+  const staffByEmail = useMemo(() => {
+    const map = new Map<string, TimeStaffOption>();
+    for (const s of staffOptions) {
+      map.set(s.email.toLowerCase(), s);
+    }
+    return map;
+  }, [staffOptions]);
 
   function staffEmailForFilter(): string {
     if (personFilter === "me") return currentEmail;
@@ -256,11 +292,14 @@ export function TimeTrackingClient({
 
   useEffect(() => {
     let cancelled = false;
+    const target = parseTargetFilter(targetFilter);
     startTransition(async () => {
       const res = await listTimeEntriesAction({
         from,
         to,
         staffEmail: staffEmailForFilter(),
+        targetKind: target.kind,
+        targetId: target.id,
       });
       if (cancelled) return;
       if (res.ok) {
@@ -275,7 +314,7 @@ export function TimeTrackingClient({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload after mutations via reloadToken
-  }, [from, to, personFilter, currentEmail, reloadToken]);
+  }, [from, to, personFilter, targetFilter, currentEmail, reloadToken]);
 
   const totalHours = useMemo(
     () => entries.reduce((s, e) => s + e.hours, 0),
@@ -285,7 +324,7 @@ export function TimeTrackingClient({
   const byTarget = useMemo(() => {
     const map = new Map<
       string,
-      { label: string; kind: string; hours: number }
+      { key: string; label: string; kind: string; hours: number }
     >();
     for (const e of entries) {
       const key = e.quoteId
@@ -295,6 +334,7 @@ export function TimeTrackingClient({
         .filter(Boolean)
         .join(" · ");
       const cur = map.get(key) ?? {
+        key,
         label,
         kind: e.targetKind,
         hours: 0,
@@ -304,6 +344,12 @@ export function TimeTrackingClient({
     }
     return [...map.values()].sort((a, b) => b.hours - a.hours);
   }, [entries]);
+
+  const filterTargets = useMemo(() => {
+    const projects = targets.filter((t) => t.kind === "project");
+    const quotes = targets.filter((t) => t.kind === "quote");
+    return { projects, quotes };
+  }, [targets]);
 
   function beginEdit(entry: TimeEntryRow) {
     const target =
@@ -534,13 +580,13 @@ export function TimeTrackingClient({
           <div>
             <CardTitle className="text-lg">Entries</CardTitle>
             <CardDescription>
-              Filter by date range and person. Total for this view:{" "}
+              Filter by date, person, or quote/project. Total for this view:{" "}
               <span className="font-medium text-foreground">
                 {formatHours(totalHours)} h
               </span>
             </CardDescription>
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1.5">
               <Label htmlFor="from">From</Label>
               <Input
@@ -574,13 +620,49 @@ export function TimeTrackingClient({
               >
                 <option value="me">Me</option>
                 <option value="all">Everyone</option>
-                {staffEmails
-                  .filter((e) => e.toLowerCase() !== currentEmail.toLowerCase())
-                  .map((email) => (
-                    <option key={email} value={email}>
-                      {email}
+                {staffOptions
+                  .filter(
+                    (s) => s.email.toLowerCase() !== currentEmail.toLowerCase(),
+                  )
+                  .map((s) => (
+                    <option key={s.email} value={s.email}>
+                      {s.fullName?.trim()
+                        ? `${s.fullName.trim()} (${s.email})`
+                        : s.email}
                     </option>
                   ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="target-filter">Target</Label>
+              <select
+                id="target-filter"
+                className={cn(
+                  pathxFieldClass,
+                  "flex h-10 w-full rounded-md px-3 text-sm",
+                )}
+                value={targetFilter}
+                onChange={(e) => setTargetFilter(e.target.value)}
+              >
+                <option value="all">All quotes & projects</option>
+                {filterTargets.projects.length > 0 ? (
+                  <optgroup label="Projects">
+                    {filterTargets.projects.map((t) => (
+                      <option key={targetKey(t)} value={targetKey(t)}>
+                        {targetLabel(t)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                {filterTargets.quotes.length > 0 ? (
+                  <optgroup label="Quotes">
+                    {filterTargets.quotes.map((t) => (
+                      <option key={targetKey(t)} value={targetKey(t)}>
+                        {targetLabel(t)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
               </select>
             </div>
           </div>
@@ -596,12 +678,13 @@ export function TimeTrackingClient({
                 const own =
                   e.userId === currentUserId ||
                   e.staffEmail.toLowerCase() === currentEmail.toLowerCase();
+                const personName = staffDisplayName(e.staffEmail, staffByEmail);
                 return (
                   <li
                     key={e.id}
                     className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-start sm:justify-between"
                   >
-                    <div className="min-w-0 space-y-1">
+                    <div className="min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                         <span className="font-medium tabular-nums">
                           {e.workDate}
@@ -614,12 +697,19 @@ export function TimeTrackingClient({
                         </span>
                         <span className="font-medium">{e.targetReference}</span>
                       </div>
+                      <p className="text-sm font-medium text-foreground">
+                        {personName}
+                        {personName.toLowerCase() !==
+                        e.staffEmail.toLowerCase() ? (
+                          <span className="ml-1.5 font-normal text-muted-foreground">
+                            {e.staffEmail}
+                          </span>
+                        ) : null}
+                      </p>
                       <p className="text-xs text-muted-foreground">
                         {[e.targetClientOrgName, e.targetTitle]
                           .filter(Boolean)
                           .join(" · ") || "—"}
-                        {" · "}
-                        {e.staffEmail}
                       </p>
                       <p className="text-sm whitespace-pre-wrap">
                         {e.description}
@@ -660,16 +750,18 @@ export function TimeTrackingClient({
               <h3 className="mb-2 text-sm font-medium">Hours by target</h3>
               <ul className="space-y-1 text-sm">
                 {byTarget.map((row) => (
-                  <li
-                    key={`${row.kind}:${row.label}`}
-                    className="flex justify-between gap-4"
-                  >
-                    <span className="min-w-0 truncate text-muted-foreground">
+                  <li key={row.key} className="flex justify-between gap-4">
+                    <button
+                      type="button"
+                      className="min-w-0 truncate text-left text-muted-foreground hover:text-foreground hover:underline"
+                      onClick={() => setTargetFilter(row.key)}
+                      title="Filter to this target"
+                    >
                       <span className="mr-1.5 inline-block rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
                         {row.kind === "quote" ? "Quote" : "Project"}
                       </span>
                       {row.label}
-                    </span>
+                    </button>
                     <span className="shrink-0 tabular-nums font-medium">
                       {formatHours(row.hours)} h
                     </span>

@@ -217,6 +217,13 @@ export async function listTimeEntriesAction(
     query = query.eq("staff_email", staffEmail);
   }
 
+  const targetId = filter.targetId?.trim();
+  if (targetId && filter.targetKind === "quote") {
+    query = query.eq("quote_id", targetId);
+  } else if (targetId && filter.targetKind === "project") {
+    query = query.eq("lims_project_id", targetId);
+  }
+
   const { data, error } = await query;
   if (error) {
     if (isTableMissing(error)) {

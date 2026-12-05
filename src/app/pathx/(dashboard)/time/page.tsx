@@ -7,6 +7,7 @@ import {
   listTimeEntriesAction,
   listTimeTargetsAction,
 } from "@/lib/time/actions";
+import type { TimeStaffOption } from "@/lib/time/types";
 import { getViewerContext } from "@/lib/trackers/access";
 
 export const metadata: Metadata = {
@@ -55,12 +56,25 @@ export default async function TimeTrackingPage() {
   const entries = entriesRes.ok ? entriesRes.entries : [];
   const targets = targetsRes.ok ? targetsRes.targets : [];
 
-  const staffEmails = [
-    ...new Set([
-      ...staff.members.map((m) => m.email.toLowerCase()),
-      ...entries.map((e) => e.staffEmail.toLowerCase()),
-    ]),
-  ].sort();
+  const byEmail = new Map<string, TimeStaffOption>();
+  for (const m of staff.members) {
+    byEmail.set(m.email.toLowerCase(), {
+      email: m.email.toLowerCase(),
+      fullName: m.full_name,
+    });
+  }
+  for (const e of entries) {
+    const key = e.staffEmail.toLowerCase();
+    if (!byEmail.has(key)) {
+      byEmail.set(key, { email: key, fullName: null });
+    }
+  }
+
+  const staffOptions = [...byEmail.values()].sort((a, b) => {
+    const an = (a.fullName || a.email).toLowerCase();
+    const bn = (b.fullName || b.email).toLowerCase();
+    return an.localeCompare(bn);
+  });
 
   return (
     <TimeTrackingClient
@@ -69,7 +83,7 @@ export default async function TimeTrackingPage() {
       initialEntries={entries}
       targets={targets}
       ready={ready}
-      staffEmails={staffEmails}
+      staffOptions={staffOptions}
       initialFrom={weekFrom}
       initialTo={to}
     />
